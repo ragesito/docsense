@@ -1,46 +1,59 @@
-# DocSense — Inteligencia documental con IA
+# DocSense — AI Document Intelligence
 
-Subís una factura en PDF → un pipeline con IA extrae los datos estructurados →
-los reconcilia contra un catálogo de referencia → marca anomalías → todo
-aparece en un dashboard con log de auditoría en vivo.
+Upload a PDF invoice → an AI pipeline extracts the structured data → reconciles it
+against a reference catalog → flags anomalies → everything shows up in a dashboard
+with a live audit log.
 
 ## Stack
 
-| Capa | Tecnología |
-|------|-----------|
+| Layer | Technology |
+|-------|-----------|
 | Frontend | Next.js 14 (App Router) · TypeScript · Tailwind · Recharts |
 | Backend | Python · FastAPI · Uvicorn · pdfplumber · OpenAI · rapidfuzz |
-| DB relacional | PostgreSQL (Neon) vía SQLAlchemy async + asyncpg |
-| DB no relacional | MongoDB (Atlas) vía motor |
-| Tiempo real | WebSocket nativo de FastAPI |
+| Relational DB | PostgreSQL (Neon) via SQLAlchemy async + asyncpg |
+| Non-relational DB | MongoDB (Atlas) via Motor |
+| Real-time | FastAPI native WebSocket |
+| i18n | English / Italian (React Context) |
 
-### Por qué dos bases
+### Why two databases
 
-- **PostgreSQL** = *system of record*: registros estructurados con relaciones y
-  consultas (`documents`, `line_items`, `catalog`).
-- **MongoDB** = lo crudo y variable: respuesta cruda del LLM (`raw_documents`) y
-  el log de auditoría append-only (`audit_log`).
+- **PostgreSQL** = the *system of record*: structured records with relationships and
+  queries (`documents`, `line_items`, `catalog`).
+- **MongoDB** = the raw and variable data: the raw LLM response (`raw_documents`) and
+  the append-only audit log (`audit_log`).
 
-## El pipeline (6 pasos)
+## The pipeline (6 steps)
 
-1. **uploaded** — se crea la fila en `documents` (processing) + raw en Mongo.
-2. **extracting** — pdfplumber: PDF → texto.
-3. **analyzing** — gpt-4o-mini: texto → JSON estructurado.
-4. **validating** — esquema + recálculo aritmético.
-5. **reconciling** — fuzzy match (rapidfuzz) contra catálogo + anomalías.
-6. **done** — escribe `line_items`, actualiza `documents`, loguea "done".
+1. **uploaded** — a row is created in `documents` (processing) + raw saved in Mongo.
+2. **extracting** — pdfplumber: PDF → text.
+3. **analyzing** — gpt-4o-mini: text → structured JSON.
+4. **validating** — schema + arithmetic recheck.
+5. **reconciling** — fuzzy matching (rapidfuzz) against the catalog + anomalies.
+6. **done** — writes `line_items`, updates `documents`, logs "done".
 
-Cada paso emite un evento por WebSocket y una entrada al `audit_log`.
+Each step emits a WebSocket event and an `audit_log` entry.
 
-### Detección de anomalías
-- **Aritmética**: `line_total ≠ quantity × unit_price`.
-- **Desviación de precio**: `|unit_price − catalog_price| / catalog_price > 20%`.
+### Anomaly detection
+- **Arithmetic:** `line_total ≠ quantity × unit_price`.
+- **Price deviation:** outside the product's explicit `[min, max]` range, or — if no
+  range is set — more than 20% away from the standard catalog price.
 
-## Puesta en marcha
+## Features
 
-### 0. Requisitos
-- Python 3.11+ y Node 18+
-- Cuentas (free tier): [Neon](https://neon.tech), [MongoDB Atlas](https://mongodb.com/atlas), OpenAI API key.
+- 📤 **Live upload** — drag a PDF and watch the 6 pipeline stages in real time (WebSocket).
+- 📊 **Dashboard** — metrics, charts (Recharts) and a documents table.
+- 🔍 **Document detail** — line items with anomalies highlighted, audit timeline, raw text.
+- 📦 **Catalog management** — full CRUD, archive (soft delete), configurable price ranges.
+- ✨ **AI catalog tools** — import products from free text and detect duplicates with AI.
+- ⬇️ **CSV export** — export a document's line items or the catalog.
+- 🌐 **i18n** — English / Italian language switcher.
+- 📄 **Pagination** — 20 products per page in the catalog.
+
+## Getting started
+
+### 0. Requirements
+- Python 3.11+ and Node 18+
+- Free-tier accounts: [Neon](https://neon.tech), [MongoDB Atlas](https://mongodb.com/atlas), OpenAI API key.
 
 ### 1. Backend
 ```bash
@@ -49,45 +62,62 @@ python -m venv .venv
 .venv\Scripts\activate            # Windows (PowerShell: .venv\Scripts\Activate.ps1)
 pip install -r requirements.txt
 
-copy .env.example .env            # luego editá .env con tus credenciales
-python seed.py                    # crea tablas + carga el catálogo
-python make_sample.py             # (opcional) genera samples/factura_demo.pdf
-uvicorn main:app --reload         # API en http://localhost:8000  (docs: /docs)
+copy .env.example .env            # then fill .env with your credentials
+python seed.py                    # creates tables + loads the catalog
+python make_sample.py             # (optional) generates samples/factura_demo.pdf
+uvicorn main:app --reload         # API at http://localhost:8000  (docs: /docs)
 ```
 
-> **Importante (.env):** el `DATABASE_URL` de Neon debe usar el driver async:
+> **Important (.env):** the Neon `DATABASE_URL` must use the async driver:
 > `postgresql+asyncpg://USER:PASS@HOST/DB?ssl=require`
 
 ### 2. Frontend
 ```bash
 cd frontend
 npm install
-copy .env.local.example .env.local   # apunta al backend (:8000)
+copy .env.local.example .env.local   # points to the backend (:8000)
 npm run dev                          # http://localhost:3000
 ```
 
-### 3. Probar
-Abrí http://localhost:3000, arrastrá `backend/samples/factura_demo.pdf` a la
-zona de upload y mirá el pipeline en vivo. Esa factura trae **2 anomalías**
-intencionales (una aritmética y una de precio).
+### 3. Try it
+Open http://localhost:3000, drag `backend/samples/factura_demo.pdf` into the upload
+zone and watch the live pipeline. That invoice contains **2 intentional anomalies**
+(one arithmetic, one price deviation).
 
-## Estructura
+## Project structure
 
 ```
-mini-SinergIA/
+docsense/
 ├── backend/
-│   ├── main.py          # FastAPI: rutas REST + WebSocket
-│   ├── pipeline.py      # los 6 pasos
-│   ├── llm.py           # extracción con OpenAI
-│   ├── matching.py      # fuzzy match + anomalías
-│   ├── db_sql.py        # modelos SQLAlchemy + sesión async
-│   ├── db_mongo.py      # cliente motor + helpers
-│   ├── schemas.py       # modelos Pydantic
-│   ├── ws.py            # gestor de conexiones WebSocket
-│   ├── seed.py          # carga el catálogo
-│   └── make_sample.py   # genera una factura PDF de muestra
+│   ├── main.py          # FastAPI: REST routes + WebSocket
+│   ├── pipeline.py      # the 6 steps
+│   ├── llm.py           # OpenAI extraction + catalog AI tools
+│   ├── matching.py      # fuzzy matching + anomalies
+│   ├── db_sql.py        # SQLAlchemy models + async session
+│   ├── db_mongo.py      # Motor client + helpers
+│   ├── schemas.py       # Pydantic models
+│   ├── ws.py            # WebSocket connection manager
+│   ├── seed.py          # loads the catalog
+│   ├── migrate.py       # idempotent column migration
+│   └── make_sample.py   # generates a sample invoice PDF
 └── frontend/
-    ├── app/             # dashboard + detalle + layout
-    ├── components/      # UploadZone, DocTable, Charts, etc.
-    └── lib/             # api.ts (fetch + WS) + types.ts
+    ├── app/             # dashboard + detail + catalog + layout
+    ├── components/      # UploadZone, DocTable, Charts, Modal, etc.
+    └── lib/             # api.ts (fetch + WS) · types.ts · i18n.tsx · csv.ts
 ```
+
+## API
+
+Interactive docs auto-generated by FastAPI at **http://localhost:8000/docs** (Swagger UI).
+
+| Route | Description |
+|-------|-------------|
+| `POST /api/documents` | Upload a PDF, start processing |
+| `GET /api/documents` | List documents |
+| `GET /api/documents/{id}` | Document detail + line items + audit log |
+| `GET /api/catalog` | Reference catalog |
+| `POST/PUT/DELETE /api/catalog` | Catalog CRUD |
+| `POST /api/catalog/ai-parse` | Structure free text into catalog items |
+| `POST /api/catalog/ai-dedupe` | Detect duplicate products |
+| `GET /api/metrics` | Dashboard totals |
+| `WS /ws/documents/{id}` | Live processing status |
