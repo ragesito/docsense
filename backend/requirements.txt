@@ -1,0 +1,32 @@
+# Versiones fijadas y verificadas con wheels nativos para Python 3.14 (Windows).
+# (Probadas e instaladas OK en este entorno.)
+
+# --- Web framework ---
+fastapi==0.137.1
+uvicorn[standard]==0.49.0
+python-multipart==0.0.32          # uploads (multipart/form-data)
+websockets==16.0                  # WS transport
+
+# --- Config ---
+pydantic==2.13.4
+pydantic-settings==2.14.1
+python-dotenv==1.2.2
+
+# --- PostgreSQL (async) ---
+sqlalchemy[asyncio]==2.0.51
+asyncpg==0.31.0
+
+# --- MongoDB (async) ---
+motor==3.7.1
+
+# --- PDF -> texto ---
+pdfplumber==0.11.10
+
+# --- LLM ---
+openai==2.41.1
+
+# --- Fuzzy matching ---
+rapidfuzz==3.14.5
+
+# --- Generador de factura de muestra (solo para demo) ---
+fpdf2==2.8.7
